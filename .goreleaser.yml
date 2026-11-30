@@ -55,13 +55,11 @@ homebrew_casks:
     homepage: https://github.com/amagyar/dockupdate
     description: "Terminal UI to manage Docker/Podman containers and their updates"
     license: MIT
-    url:
-      verified: github.com/amagyar/dockupdate
     hooks:
       post:
-        install: |
-          if OS.mac?
-            system_command "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "#{staged_path}/dockupdate"]
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/dockupdate"]
           end
 
 release:
