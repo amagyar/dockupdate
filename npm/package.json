@@ -18,7 +18,7 @@
     "node": ">=16"
   },
   "dependencies": {
-    "tar": "^7.4.3"
+    "tar": "^8.1.2"
   },
   "os": [
     "darwin",
