@@ -117,7 +117,7 @@ func (m Model) applySelectedUpdates() (tea.Model, tea.Cmd) {
 	// Compose provider is detected once per run; standalone updates don't
 	// need it, and compose tasks fail cleanly when it's missing.
 	var provider updater.Compose
-	if p, err := compose.Detect(); err == nil {
+	if p, err := compose.Detect(m.info.Kind, m.eng.Socket()); err == nil {
 		provider = p
 	}
 
