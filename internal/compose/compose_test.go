@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os/exec"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -121,5 +122,24 @@ func TestEnvWithDockerHost(t *testing.T) {
 	want := []string{"PATH=/usr/bin", "HOME=/root", "DOCKER_HOST=unix:///new.sock"}
 	if !slices.Equal(got, want) {
 		t.Errorf("envWithDockerHost = %v, want %v", got, want)
+	}
+}
+
+func TestUpRecreateCapturesCombinedOutput(t *testing.T) {
+	origExec := execCommand
+	t.Cleanup(func() { execCommand = origExec })
+
+	execCommand = func(ctx context.Context, name string, args ...string) *exec.Cmd {
+		return exec.CommandContext(ctx, "sh", "-c", "echo stdout-line; echo stderr-line >&2; exit 1")
+	}
+
+	p := &Provider{Name: "docker compose", bin: "docker", prefix: []string{"compose"}}
+	err := p.UpRecreate(context.Background(), "app", "", []string{"compose.yaml"}, "web")
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, "stdout-line") || !strings.Contains(msg, "stderr-line") {
+		t.Fatalf("error = %q, want both stdout-line and stderr-line", msg)
 	}
 }

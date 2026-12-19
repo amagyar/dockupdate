@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/amagyar/dockupdate/internal/engine"
+	"github.com/amagyar/dockupdate/internal/logfile"
 	"github.com/amagyar/dockupdate/internal/registry"
 	"github.com/amagyar/dockupdate/internal/updater"
 )
@@ -717,5 +719,61 @@ func TestUpdatesScrollWindow(t *testing.T) {
 	}
 	if n := strings.Count(view, "\n"); n > m.contentRows() {
 		t.Fatalf("rendered lines = %d, must not exceed %d", n, m.contentRows())
+	}
+}
+
+func TestUpdateErrorDetailAndLogging(t *testing.T) {
+	var logBuf bytes.Buffer
+	logger := logfile.New(&logBuf, "/tmp/dockupdate.log")
+
+	m := sized(t, New(Options{Version: "test", Logger: logger}))
+	m.active = TabUpdates
+	m.containers = []engine.Container{composeContainer("c1", "web", "app", "web", "nginx:latest")}
+	m.rebuildUpdateRows()
+
+	// Simulate an in-flight task that fails with a multiline compose error.
+	m.updRows[0].task = &updater.Task{ID: "c1", Name: "web", ImageRef: "nginx:latest", Phase: updater.PhaseRestarting}
+	m.inFlight = 1
+
+	fullErr := errors.New("restart: docker compose up failed:\nContainer app-web-1 Recreating\nError response from daemon: port 80 is already allocated")
+	nm, _ := m.Update(updateEventMsg{ev: updater.Event{TaskID: "c1", Kind: updater.EventFailed, Err: fullErr}})
+	m = nm.(Model)
+
+	// Full error must be written to the logger.
+	if got := logBuf.String(); !strings.Contains(got, "[ERROR] update failed") || !strings.Contains(got, "port 80 is already allocated") {
+		t.Fatalf("log output missing full error:\n%s", got)
+	}
+
+	// Footer should hint at error details when the failed row is selected.
+	if f := m.footerView(); !strings.Contains(f, "d error details") {
+		t.Fatalf("footer missing error details hint: %q", f)
+	}
+
+	// Press 'd' to open error detail view.
+	nm, _ = m.Update(key("d"))
+	m = nm.(Model)
+	if m.updDetail != "c1" {
+		t.Fatalf("updDetail = %q, want c1", m.updDetail)
+	}
+
+	view := m.updatesView()
+	for _, want := range []string{"error details: web", "compose: app/web", "port 80 is already allocated", "log file: /tmp/dockupdate.log"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("detail view missing %q:\n%s", want, view)
+		}
+	}
+
+	// Press 'esc' to return to list.
+	nm, _ = m.Update(key("esc"))
+	m = nm.(Model)
+	if m.updDetail != "" {
+		t.Fatalf("esc did not close detail view: %q", m.updDetail)
+	}
+
+	// Pressing 'enter' with nothing checked on a failed row also opens details.
+	nm, _ = m.Update(key("enter"))
+	m = nm.(Model)
+	if m.updDetail != "c1" {
+		t.Fatalf("enter on failed row did not open detail view: %q", m.updDetail)
 	}
 }

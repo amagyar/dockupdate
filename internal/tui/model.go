@@ -9,6 +9,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/amagyar/dockupdate/internal/engine"
+	"github.com/amagyar/dockupdate/internal/logfile"
 	"github.com/amagyar/dockupdate/internal/registry"
 	"github.com/amagyar/dockupdate/internal/updater"
 )
@@ -29,6 +30,7 @@ type Options struct {
 	Concurrency int
 	Prune       bool
 	Version     string
+	Logger      *logfile.Logger
 }
 
 // updateRow is one container's row on the Updates tab.
@@ -84,12 +86,14 @@ type Model struct {
 	netDetOffset int
 
 	// updates tab
-	updRows    []*updateRow
-	updCursor  int
-	updOffset  int
-	inFlight   int
-	updEvents  chan updater.Event
-	updRunning bool
+	updRows      []*updateRow
+	updCursor    int
+	updOffset    int
+	updDetail    string // container ID when viewing error details; "" in list mode
+	updDetOffset int
+	inFlight     int
+	updEvents    chan updater.Event
+	updRunning   bool
 
 	confirmQuit bool
 	spinner     spinner.Model
@@ -214,6 +218,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.ensureNetVisible()
 		m.ensureUpdVisible()
 		m.clampNetDetailOffset()
+		m.clampUpdDetailOffset()
 		return m, nil
 
 	case spinner.TickMsg:
@@ -229,16 +234,19 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			m.connErr = msg.err
 			m.eng = nil
+			m.opts.Logger.Error("engine connect failed", msg.err)
 			return m, nil
 		}
 		m.connErr = nil
 		m.eng = msg.eng
 		m.info = msg.eng.Info()
+		m.opts.Logger.Info("engine connected", "kind", m.info.Kind, "version", m.info.Version, "socket", m.info.Socket)
 		return m, tea.Batch(loadContainersCmd(m.eng), loadNetworksCmd(m.eng))
 
 	case containersMsg:
 		if msg.err != nil {
 			m.connErr = msg.err
+			m.opts.Logger.Error("list containers failed", msg.err)
 			return m, nil
 		}
 		m.containers = msg.containers
@@ -259,6 +267,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if r.container.ID == msg.containerID {
 				r.checking = false
 				r.result = msg.res
+				if msg.res.Kind == registry.KindFailed && msg.res.Err != nil {
+					m.opts.Logger.Error("update check failed", msg.res.Err, "container", r.container.Name, "image", r.container.Image)
+				}
 				break
 			}
 		}
@@ -460,6 +471,13 @@ func (m *Model) applyUpdateEvent(ev updater.Event) {
 		isActive := r.task.Phase != updater.PhaseDone && r.task.Phase != updater.PhaseFailed
 		if wasActive && !isActive {
 			m.inFlight--
+			switch r.task.Phase {
+			case updater.PhaseDone:
+				d := r.task.Finished.Sub(r.task.Started).Round(time.Second)
+				m.opts.Logger.Info("update succeeded", "container", r.container.Name, "image", r.container.Image, "duration", d)
+			case updater.PhaseFailed:
+				m.opts.Logger.Error("update failed", r.task.Err, "container", r.container.Name, "image", r.container.Image)
+			}
 		}
 	}
 }
