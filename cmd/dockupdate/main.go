@@ -40,7 +40,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "dockupdate:", err)
 		os.Exit(1)
 	}
-	defer logger.Close()
+	defer func() { _ = logger.Close() }()
 
 	err = tui.Run(tui.Options{
 		Socket:      *socket,
