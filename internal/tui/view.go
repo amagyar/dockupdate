@@ -117,10 +117,20 @@ func (m Model) footerView() string {
 			keys = []string{"↑/↓/pg move", "enter open", "r refresh"}
 		}
 	case TabUpdates:
-		if m.updRunning {
-			keys = []string{"updates running…", "r refresh"}
+		if m.updDetailRow() != nil {
+			keys = []string{"↑/↓/pg scroll", "esc back"}
+		} else if m.updRunning {
+			keys = []string{"updates running…"}
+			if m.selectedRowHasErr() {
+				keys = append(keys, "d error details")
+			}
+			keys = append(keys, "r refresh")
 		} else {
-			keys = []string{"↑/↓/pg move", "space select", "a all", "enter apply", "r refresh"}
+			keys = []string{"↑/↓/pg move", "space select", "a all", "enter apply"}
+			if m.selectedRowHasErr() {
+				keys = append(keys, "d error details")
+			}
+			keys = append(keys, "r refresh")
 		}
 	}
 	keys = append(keys, "tab/1-3 switch", "q quit")

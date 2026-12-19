@@ -3,7 +3,6 @@
 package compose
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -88,7 +87,8 @@ func envWithDockerHost(base []string, socket string) []string {
 // Project metadata comes from the container's compose labels. The project
 // directory is applied as the command's working directory (the common
 // denominator across all four providers; --project-directory is not
-// supported by podman-compose). Stderr is captured for the failure state.
+// supported by podman-compose). Combined stdout/stderr is captured for the
+// failure state.
 func (p *Provider) UpRecreate(ctx context.Context, project, dir string, configFiles []string, service string) error {
 	args := append([]string{}, p.prefix...)
 	args = append(args, "-p", project)
@@ -104,10 +104,9 @@ func (p *Provider) UpRecreate(ctx context.Context, project, dir string, configFi
 	if p.socket != "" {
 		cmd.Env = envWithDockerHost(os.Environ(), p.socket)
 	}
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		msg := strings.TrimSpace(stderr.String())
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		msg := strings.TrimSpace(string(out))
 		if msg == "" {
 			msg = err.Error()
 		}
